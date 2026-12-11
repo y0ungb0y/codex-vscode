@@ -3,6 +3,15 @@
 在同一个 VS Code 侧栏管理 ChatGPT 账号和第三方 Codex 供应商，兼容现有 `cx`、`cx status`、`cx-login`。
 这个个人版扩展不是 OpenAI 官方产品，不通过代理转售模型，也不合并账号额度。
 
+## Antigravity 官方账号（0.5.6）
+
+安装并启用 [Google Antigravity 的 VS Code 扩展](https://antigravity.google/docs/ide/extensions/vscode/)，然后打开 **CX → Antigravity · 官方账号**：
+
+- 已登录时，点击 **切换 Google 账号**，确认退出。打开的 Antigravity 面板中点击 **Sign In**，在浏览器选择要使用的 Google 账号。
+- 已退出时，直接点击 **打开 Antigravity 登录**。这两个入口也可以从 VS Code 命令面板打开。
+
+CX 调用 Google 扩展自带的登录和退出命令；每次切换由 Google 的浏览器流程完成，CX 不保存多个 Google 登录，也不复制令牌。Antigravity 在同一环境的客户端可能共享登录，退出前请结束正在进行的任务。Remote SSH 窗口需要能运行 Google 扩展的登录命令；本机和远程不通过 CX 同步登录。
+
 ## Claude Code 第三方供应商（0.4.0）
 
 CX 同一侧栏新增 **Claude Code · 第三方供应商**，本版先适配本机 VS Code 的 `Anthropic.claude-code` 插件。

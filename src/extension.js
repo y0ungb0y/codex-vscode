@@ -8,6 +8,7 @@ const { remaining, reset, translateError, summary, mergeSnapshot } = require('./
 const { createProviderUI } = require('./providers-ui');
 const { createHistoryUI } = require('./history-ui');
 const { createClaudeUI } = require('./claude-ui');
+const { createAntigravityUI } = require('./antigravity-ui');
 
 function activate(context) {
   const configuration = () => {
@@ -72,6 +73,7 @@ function activate(context) {
   const providers = createProviderUI(context, client, hooks);
   const history = createHistoryUI(context, client, hooks);
   const claude = createClaudeUI(context, client, hooks, configuration);
+  createAntigravityUI(context);
 
   function render(message) {
     if (disposed) return;
