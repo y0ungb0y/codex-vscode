@@ -103,6 +103,32 @@ class AccountTests(unittest.TestCase):
         (bridge.login.ROOT / '6').mkdir()
         self.assertEqual(self.store.add('seven@example.invalid'), '7')
 
+    def test_order_survives_reopen_deletion_and_append_without_moving_credentials(self):
+        credentials = {n: (bridge.login.ROOT / n / 'auth.json').read_bytes() for n in self.seeds}
+        self.assertEqual(self.store.move('3', 1, ['1', '2', '3']), ['3', '1', '2'])
+        self.assertEqual(list(AccountRegistry(bridge.login.ROOT, {}).emails()), ['3', '1', '2'])
+        self.assertEqual(bridge.snapshot()['selected'], '3')
+        for n, auth in credentials.items():
+            self.assertEqual((bridge.login.ROOT / n / 'auth.json').read_bytes(), auth)
+        self.store.remove('1', bridge.login.DEFAULT, self.seeds['3'])
+        self.assertEqual(self.store.add('four@example.invalid'), '4')
+        self.assertEqual([a['id'] for a in bridge.snapshot()['accounts']], ['3', '2', '4'])
+        self.assertEqual(bridge.select('2')['selected'], '2')
+        self.assertEqual(bridge.login.DEFAULT.read_bytes(), credentials['2'])
+
+    def test_legacy_gaps_and_stale_or_invalid_moves(self):
+        self.store.path.write_text(json.dumps({'version': 1, 'nextId': 21, 'emails': {
+            '10': 'ten@example.invalid', '3': self.seeds['3']}}))
+        self.assertEqual(list(self.store.emails()), ['3', '10'])
+        self.store.move('3', 2, ['3', '10'])
+        before = self.store.path.read_bytes()
+        with self.assertRaises(ValueError): self.store.move('10', 1, ['3', '10'])
+        for n, position in [('3', 0), ('3', 3), ('3', True), ('3', '1'), ('4', 1), (None, 1)]:
+            with self.assertRaises(ValueError): self.store.move(n, position, ['10', '3'])
+        self.assertEqual(self.store.path.read_bytes(), before)
+        self.assertEqual(self.store.add('new@example.invalid'), '21')
+        self.assertEqual(list(self.store.emails()), ['10', '3', '21'])
+
     def test_corrupt_metadata_and_stale_ui_do_not_remove_credentials(self):
         target = bridge.login.ROOT / '1/auth.json'
         with self.assertRaises(ValueError): self.store.remove('1', bridge.login.DEFAULT, self.seeds['3'], 'someone@example.invalid')

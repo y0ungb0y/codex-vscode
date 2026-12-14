@@ -39,13 +39,21 @@ Windows 本机已完成当前供应商的真实接口与 Claude 官方后端验�
 
 配置依据：[Claude Code VS Code 官方文档](https://code.claude.com/docs/en/vs-code#use-third-party-providers)、[用户设置与优先级](https://code.claude.com/docs/en/settings)、[模型配置](https://code.claude.com/docs/en/model-config)。
 
-## 添加与删除 Codex 账号（0.5.0）
+## Codex 账号编号与排序（0.5.7）
+
+侧栏按当前顺序从 1 连续编号。删除第 2 个账号后，原第 3 个账号自动变成第 2 个。新账号排在末尾。原列表里的跳号会在升级后自动补齐。
+
+拖动账号标题到另一行，即可移到该行所在的位置。拖到列表下方空白处可移至末尾。也可以右键点击账号，选择 **上移 Codex 账号** 或 **下移 Codex 账号**。顺序自动保存，状态栏和账号选择菜单同步更新。
+
+调整顺序不会切换账号或移动凭据目录。旧版终端脚本使用固定的存储编号，可能与侧栏序号不同，请按邮箱核对。
+
+## 添加与删除 Codex 账号
 
 在 **Codex 账号** 标题栏点击 **+**，填写 ChatGPT 账号邮箱。CX 自动分配新编号并打开设备码授权终端，使用该邮箱在浏览器完成授权；授权成功后可查询额度、切换账号。取消或失败的授权会保留一个“尚未授权”的账号，可点击钥匙重试，也可删除。添加账号不会切换正在使用的账号。
 
-账号行的 **垃圾桶** 用于删除本机账号记录和保存的登录凭据，操作结果显示在侧栏和 CX 输出日志中。当前正在使用的账号需先切换到其他账号再删除；授权任务进行时暂不允许添加或删除账号。删除不会重排其余编号，也不会复用已删除编号。
+账号行的 **垃圾桶** 用于删除本机账号记录并备份凭据，操作结果显示在侧栏和 CX 输出日志中。删除当前账号前请先切换到其他账号。授权期间请等待授权完成后再添加、删除或排序。
 
-首次升级继续使用原有账号 1 / 2 / 3 和凭据目录，无需重新登录。首次添加或删除后，动态列表保存在 `~/.codex-accounts/accounts.json`，后续以该文件为准；`cxAccounts.emails` 只作为未创建动态列表时的初始设置。空列表会显示“添加 Codex 账号”入口。
+升级后继续使用原有账号和凭据目录，无需重新登录。首次添加、删除或排序后，列表和顺序保存在 `~/.codex-accounts/accounts.json`，后续以该文件为准。`cxAccounts.emails` 只作为未创建动态列表时的初始设置。空列表会显示“添加 Codex 账号”入口。
 
 删除的凭据备份保存在 `~/.codex-accounts/account-delete-backups/`，属于本机敏感资料。删除只影响当前机器的 CX 列表和登录副本，不注销云端账号、不删除历史会话。原有 `cx` / `cx-login` 终端脚本可能仍只支持旧编号；新增账号请通过 CX 侧栏管理。本机与远程分别管理账号。
 
@@ -65,14 +73,14 @@ Windows 本机已完成当前供应商的真实接口与 Claude 官方后端验�
 
 ## 安装
 
-1. 在 VS Code 按 `Ctrl+Shift+P`，执行 **扩展：从 VSIX 安装…**（英文界面为 **Extensions: Install from VSIX...**），选择 `cx-codex-accounts-0.5.1.vsix`。
+1. 在 VS Code 按 `Ctrl+Shift+P`，执行 **扩展：从 VSIX 安装…**（英文界面为 **Extensions: Install from VSIX...**），选择 `cx-codex-accounts-0.5.7.vsix`。
 2. 本机窗口安装到本机。连接 AMAX 时，在该远程窗口再次安装，确认扩展位于 **SSH: amax**。
 3. 在命令面板执行 **开发人员：重新加载窗口**（英文界面为 **Developer: Reload Window**），然后点击左侧 **CX 账号** 图标。
 
 也可通过终端安装：
 
 ```powershell
-code --install-extension .\cx-codex-accounts-0.5.1.vsix
+code --install-extension .\cx-codex-accounts-0.5.7.vsix
 ```
 
 扩展在当前工作区所在的机器上运行：本机窗口运行在 Windows，远程窗口运行在服务器。

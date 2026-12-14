@@ -94,7 +94,8 @@ def login(number):
         raise ValueError('请选择账号列表中的有效编号。')
     ROOT.mkdir(parents=True, exist_ok=True)
     selected = save_current()
-    print('Authorize account ' + number + ': ' + EMAILS[number], flush=True)
+    position = str(list(EMAILS).index(number) + 1)
+    print('Authorize account ' + position + ': ' + EMAILS[number], flush=True)
     print('Choose this email in your browser. The plugin account will not be switched.', flush=True)
     if selected == number:
         print('This is the selected plugin account: finish its tasks first, then reload VS Code after login.', flush=True)
@@ -113,14 +114,14 @@ def login(number):
         completed = subprocess.run(command, env=child_environment(staging))
         auth = identity(staging)
         if completed.returncode != 0 or auth is None:
-            raise ValueError('Login did not complete. Retry: cx-login ' + number)
+            raise ValueError('Login did not complete. Retry using the key button in the CX sidebar.')
         reload_accounts()
         if number not in EMAILS:
             raise ValueError('账号已从列表移除；此次授权未保存。')
         if slot(auth) != number:
             raise ValueError('Browser signed in as ' + str(auth.get('email'))
                              + '; expected ' + EMAILS[number]
-                             + '. Existing credentials were preserved. Retry: cx-login ' + number)
+                             + '. Existing credentials were preserved. Retry using the key button in the CX sidebar.')
         target = ROOT / number / 'auth.json'
         target.parent.mkdir(parents=True, exist_ok=True)
         target.parent.chmod(0o700)
@@ -135,12 +136,12 @@ def login(number):
         replace_file(staging / 'auth.json', target)
         if active == number and DEFAULT.resolve() != target.resolve():
             replace_file(target, DEFAULT)
-    print('Account ' + number + ' authorized: ' + EMAILS[number])
+    print('Account ' + position + ' authorized: ' + EMAILS[number])
     print('Plugin account selection preserved. Refresh the CX sidebar to check quota.')
     if active == number:
         print('Reload VS Code: Ctrl+Shift+P -> Developer: Reload Window')
     else:
-        print('To select this account later: choose account ' + number + ' in the CX sidebar, then reload VS Code.')
+        print('To select this account later: choose account ' + position + ' in the CX sidebar, then reload VS Code.')
 
 
 def main():

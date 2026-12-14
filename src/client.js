@@ -96,11 +96,11 @@ class Client {
     return runJson(python[0], [...python.slice(1), this.bridge, operation, ...(number ? [number] : [])],
       { env: this.environment(), timeout: operation === 'status' ? 45000 : 10000 });
   }
-  async loginTerminalOptions(number) {
+  async loginTerminalOptions(number, position = number) {
     if (!/^[1-9][0-9]{0,5}$/.test(number || '')) throw new Error('无效的账号编号。');
     const python = await this.interpreter();
     return {
-      name: `CX 授权 · 账号 ${number}`, shellPath: python[0],
+      name: `CX 授权 · 账号 ${position}`, shellPath: python[0],
       shellArgs: [...python.slice(1), this.bridge, 'login', number], env: this.environment(),
       isTransient: true,
     };
@@ -117,7 +117,7 @@ class Client {
       { env: this.environment(), timeout: 35000 });
   }
   async accountRequest(operation, payload = {}) {
-    if (!['add', 'delete'].includes(operation)) throw new Error('无效的账号管理操作。');
+    if (!['add', 'delete', 'move'].includes(operation)) throw new Error('无效的账号管理操作。');
     const python = await this.interpreter();
     return runJson(python[0], [...python.slice(1), this.bridge, `account-${operation}`],
       { env: this.environment(), input: payload, timeout: 15000 });

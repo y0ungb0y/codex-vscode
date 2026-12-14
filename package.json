@@ -2,7 +2,7 @@
   "name": "cx-codex-accounts",
   "displayName": "CX · Codex / Claude Code 供应商管理",
   "description": "管理 Codex 动态账号、额度与统一历史，以及 Codex / Claude Code 第三方供应商、API Key 和模型映射。",
-  "version": "0.5.6",
+  "version": "0.5.7",
   "publisher": "wangxin-local",
   "license": "MIT",
   "engines": {
@@ -269,6 +269,16 @@
         "icon": "$(add)"
       },
       {
+        "command": "cxAccounts.moveUp",
+        "title": "CX: 上移 Codex 账号",
+        "icon": "$(arrow-up)"
+      },
+      {
+        "command": "cxAccounts.moveDown",
+        "title": "CX: 下移 Codex 账号",
+        "icon": "$(arrow-down)"
+      },
+      {
         "command": "cxAccounts.delete",
         "title": "CX: 删除 Codex 账号（保留凭据备份）",
         "icon": "$(trash)"
@@ -383,6 +393,16 @@
         }
       ],
       "view/item/context": [
+        {
+          "command": "cxAccounts.moveUp",
+          "when": "view == cxAccounts.accounts && viewItem == cxAccount",
+          "group": "1_order@1"
+        },
+        {
+          "command": "cxAccounts.moveDown",
+          "when": "view == cxAccounts.accounts && viewItem == cxAccount",
+          "group": "1_order@2"
+        },
         {
           "command": "cxAccounts.switch",
           "when": "view == cxAccounts.accounts && viewItem == cxAccount",
@@ -514,7 +534,7 @@
             "3": "shuiwangsanjin@gmail.com"
           },
           "additionalProperties": false,
-          "description": "首次使用的账号编号与邮箱。首次添加/删除后以账号目录中的 accounts.json 为准，请通过侧栏管理。",
+          "description": "首次使用的账号存储编号与邮箱。首次添加、删除或排序后以账号目录中的 accounts.json 为准。显示序号随列表顺序自动更新。",
           "patternProperties": {
             "^[1-9][0-9]{0,5}$": {
               "type": "string"
@@ -557,7 +577,7 @@
   "scripts": {
     "test": "node --test test/*.test.js",
     "test:python": "python -m unittest discover -s test -p test_*.py -v",
-    "package": "vsce package --no-dependencies --out releases/cx-codex-accounts-0.5.6.vsix"
+    "package": "vsce package --no-dependencies --out releases/cx-codex-accounts-0.5.7.vsix"
   },
   "devDependencies": {
     "@vscode/vsce": "^3.6.0"

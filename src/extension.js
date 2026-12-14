@@ -23,6 +23,10 @@ function activate(context) {
   const output = vscode.window.createOutputChannel('CX 账号管理');
   const bar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 99);
   bar.command = 'cxAccounts.switch';
+  // Only the visible list is numbered consecutively. Commands always carry the stable id.
+  function positionOf(id) {
+    return (state?.accounts || []).findIndex(account => account.id === id) + 1;
+  }
   const provider = {
     onDidChangeTreeData: events.event,
     getChildren(node) {
@@ -36,7 +40,7 @@ function activate(context) {
         details.push({ label: `周额度剩余 ${remaining(a.quota.weekly)}`, detail: reset(a.quota.weekly), icon: 'calendar' });
         if (a.quota.plan) details.push({ label: `套餐 ${a.quota.plan}`, icon: 'credit-card' });
       } else details.push({ label: a.saved ? '已保存登录，点击上方刷新查询额度' : '点击钥匙按钮完成授权', icon: 'info' });
-      return details.map(detail => ({ kind: 'detail', ...detail }));
+      return details.map(detail => ({ kind: 'detail', parentId: a.id, ...detail }));
     },
     getTreeItem(node) {
       if (node.kind === 'detail') {
@@ -48,16 +52,31 @@ function activate(context) {
       }
       const a = node.account;
       const thirdParty = state?.providerState?.mode === 'thirdParty';
-      const item = new vscode.TreeItem(`账号 ${a.id}${a.selected ? thirdParty ? ' · 官方登录已保留' : ' · 当前选择' : ''}`, vscode.TreeItemCollapsibleState.Expanded);
+      const item = new vscode.TreeItem(`账号 ${positionOf(a.id)}${a.selected ? thirdParty ? ' · 官方登录已保留' : ' · 当前选择' : ''}`, vscode.TreeItemCollapsibleState.Expanded);
       item.id = a.id; item.contextValue = 'cxAccount';
       item.description = summary(a);
-      item.tooltip = `${a.email}\n${summary(a)}\n${environmentLabel}\n当前选择表示磁盘上的账号，切换后需重载官方 Codex 插件。`;
+      item.tooltip = `${a.email}\n${summary(a)}\n${environmentLabel}\n拖动账号行或右键上移、下移。\n当前选择表示磁盘上的账号，切换后需重载官方 Codex 插件。`;
       item.iconPath = new vscode.ThemeIcon(a.selected && !thirdParty ? 'pass-filled' : 'account',
         a.selected && !thirdParty ? new vscode.ThemeColor('testing.iconPassed') : undefined);
       return item;
     },
   };
-  const tree = vscode.window.createTreeView('cxAccounts.accounts', { treeDataProvider: provider, showCollapseAll: true });
+  const dragType = 'application/vnd.cx.account';
+  const dragAndDropController = {
+    dragMimeTypes: [dragType], dropMimeTypes: [dragType],
+    handleDrag(source, transfer) {
+      const node = source[0];
+      if (node?.kind === 'account') transfer.set(dragType, new vscode.DataTransferItem(node.account.id));
+    },
+    async handleDrop(target, transfer) {
+      const id = transfer.get(dragType)?.value;
+      const to = target ? positionOf(target.account?.id ?? target.parentId) : state?.accounts?.length;
+      if (typeof id === 'string' && to) await moveAccount(id, to);
+    },
+  };
+  const tree = vscode.window.createTreeView('cxAccounts.accounts', {
+    treeDataProvider: provider, showCollapseAll: true, dragAndDropController,
+  });
   tree.description = environmentLabel;
   const hooks = {
     state: () => state, environmentLabel,
@@ -84,7 +103,7 @@ function activate(context) {
     const access = state?.providerState;
     const thirdParty = access?.mode === 'thirdParty';
     bar.text = thirdParty ? `${busy ? '$(sync~spin)' : '$(server-process)'} CX ${access.activeName} · ${access.model}` :
-      `${busy ? '$(sync~spin)' : '$(account)'} CX ${active ? active.id : '未选择'}`;
+      `${busy ? '$(sync~spin)' : '$(account)'} CX ${active ? positionOf(active.id) : '未选择'}`;
     if (!thirdParty && active?.quota) bar.text += ` · 5h ${remaining(active.quota.five_hour)} · 周 ${remaining(active.quota.weekly)}`;
     bar.tooltip = `${environmentLabel}\n${thirdParty ? `第三方 API：${access.activeName}\n模型：${access.model}\n点击切回 ChatGPT 账号` : active ? `${active.email}\n${summary(active)}` : '点击选择账号'}\n切换后需重载窗口。`;
     bar.show();
@@ -112,11 +131,33 @@ function activate(context) {
     if (argument?.account) return argument.account;
     if (typeof argument === 'string') return state?.accounts.find(a => a.id === argument);
     if (!state) await refresh(false);
-    const picked = await vscode.window.showQuickPick((state?.accounts || []).map(a => ({
-      label: `${a.selected ? '$(check) ' : ''}账号 ${a.id}`, description: a.email,
+    const picked = await vscode.window.showQuickPick((state?.accounts || []).map((a, index) => ({
+      label: `${a.selected ? '$(check) ' : ''}账号 ${index + 1}`, description: a.email,
       detail: summary(a), account: a,
     })), { title: `${title} · ${environmentLabel}` });
     return picked?.account;
+  }
+  async function moveAccount(id, position) {
+    if (busy || loginTerminal) return render('CX 正在查询或授权，请完成后再调整顺序。');
+    const from = positionOf(id);
+    if (!from || from === position || position < 1 || position > state.accounts.length) return;
+    const accounts = state.accounts;
+    const expectedOrder = accounts.map(a => a.id);
+    try {
+      await hooks.run(async () => {
+        const { order } = await client.accountRequest('move', { id, position, expectedOrder });
+        const byId = new Map(accounts.map(a => [a.id, a]));
+        state = { ...state, accounts: order.map(key => byId.get(key)) };
+      });
+      render(`已将账号从第 ${from} 位移至第 ${position} 位。`);
+    } catch (error) {
+      await refresh(false, false);
+      vscode.window.showErrorMessage(`CX：${translateError(error.message)}`);
+    }
+  }
+  async function moveBy(argument, step) {
+    const a = await choose(argument, step < 0 ? '上移 Codex 账号' : '下移 Codex 账号');
+    if (a) await moveAccount(a.id, positionOf(a.id) + step);
   }
   async function switchAccount(argument) {
     if (busy || loginTerminal) return render('CX 正在查询或授权，请完成后再切换。');
@@ -127,7 +168,7 @@ function activate(context) {
     try {
       const data = await client.request('select', a.id);
       state = mergeSnapshot(state, data);
-      const message = `账号 ${a.id} 已选择；执行“CX: 重载窗口”后官方 Codex 插件生效。`;
+      const message = `账号 ${positionOf(a.id)} 已选择；执行“CX: 重载窗口”后官方 Codex 插件生效。`;
       output.appendLine(`${new Date().toISOString()} ${message}`);
       render(message);
     } catch (error) { vscode.window.showErrorMessage(`CX：${translateError(error.message)}`); }
@@ -139,9 +180,9 @@ function activate(context) {
     if (!a) return;
     busy = true;
     try {
-      const options = await client.loginTerminalOptions(a.id);
+      const options = await client.loginTerminalOptions(a.id, positionOf(a.id));
       const task = new vscode.Task({ type: 'cx-login', account: a.id }, vscode.TaskScope.Global,
-        `CX 授权 · 账号 ${a.id}`, 'CX',
+        options.name, 'CX',
         new vscode.ProcessExecution(options.shellPath, options.shellArgs, { env: options.env }));
       task.presentationOptions = { reveal: vscode.TaskRevealKind.Always, panel: vscode.TaskPanelKind.Dedicated, clear: true };
       loginTerminal = await vscode.tasks.executeTask(task);
@@ -166,7 +207,7 @@ function activate(context) {
       const result = await hooks.run(() => client.accountRequest('add', { email: email.trim() }));
       state = mergeSnapshot(state, result);
       added = state.accounts.find(a => a.id === result.addedId);
-      message = `账号 ${result.addedId} 已添加；可点击钥匙完成授权。`;
+      message = `账号 ${positionOf(result.addedId)} 已添加；可点击钥匙完成授权。`;
       output.appendLine(`${new Date().toISOString()} ${message}`);
     } catch (error) { vscode.window.showErrorMessage(`CX：${translateError(error.message)}`); }
     render(message);
@@ -179,9 +220,10 @@ function activate(context) {
     if (a.selected) return hooks.notice('请先切换到其他账号，再删除当前使用的账号。');
     let message;
     try {
+      const position = positionOf(a.id);
       const result = await hooks.run(() => client.accountRequest('delete', { id: a.id, expectedEmail: a.email }));
       state = mergeSnapshot(state, result);
-      message = `账号 ${a.id} 已移除；原凭据已移入本机备份。`;
+      message = `原第 ${position} 位账号已移除，列表已重新编号，凭据已移入本机备份。`;
       output.appendLine(`${new Date().toISOString()} ${message} ${result.backupPath}`);
     } catch (error) { vscode.window.showErrorMessage(`CX：${translateError(error.message)}`); }
     render(message);
@@ -213,6 +255,7 @@ function activate(context) {
   }
   const commands = {
     refresh: () => refresh(true), switch: switchAccount, login: authorize, add: addAccount, delete: deleteAccount,
+    moveUp: argument => moveBy(argument, -1), moveDown: argument => moveBy(argument, 1),
     catalogRefresh: async () => {
       const result = await hooks.run(() => client.catalogRefresh());
       hooks.notice(`Codex 官方模型目录已刷新：${result.count} 个模型（${result.source}）。`);
@@ -236,7 +279,7 @@ function activate(context) {
       loginTerminal = null;
       if (event.exitCode === 0) {
         render('授权已完成；当前账号选择保持不变，如需生效请执行“CX: 重载窗口”。');
-        output.appendLine(`${new Date().toISOString()} 授权已完成（账号 ${event.execution.task?.definition?.account || ''}）。`);
+        output.appendLine(`${new Date().toISOString()} 授权已完成（账号 ${positionOf(event.execution.task.definition.account)}）。`);
       } else {
         render('授权未完成；请查看授权终端，设备码过期时可再次点击钥匙按钮。');
         output.appendLine(`${new Date().toISOString()} 授权未完成，退出码 ${event.exitCode ?? '未知'}。`);

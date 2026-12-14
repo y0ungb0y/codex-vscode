@@ -188,7 +188,7 @@ def main():
             else: result = store.test_connection(payload)
             print(json.dumps(result, ensure_ascii=True))
         return
-    operations = ('snapshot', 'status', 'select', 'login', 'account-add', 'account-delete', 'catalog-refresh', 'provider-save', 'provider-select', 'provider-delete', 'provider-restore', 'provider-import', 'provider-models', 'provider-reasoning', 'history-list', 'history-read', 'history-fork')
+    operations = ('snapshot', 'status', 'select', 'login', 'account-add', 'account-delete', 'account-move', 'catalog-refresh', 'provider-save', 'provider-select', 'provider-delete', 'provider-restore', 'provider-import', 'provider-models', 'provider-reasoning', 'history-list', 'history-read', 'history-fork')
     if not args or args[0] not in operations:
         raise ValueError('Unsupported operation')
     if args[0] in ('select', 'login') and (len(args) != 2 or args[1] not in login.EMAILS):
@@ -205,7 +205,9 @@ def main():
             if not isinstance(payload, dict):
                 raise ValueError('账号参数无效。')
             store = AccountRegistry(login.ROOT, login.EMAILS)
-            if args[0] == 'account-add':
+            if args[0] == 'account-move':
+                result = {'order': store.move(payload.get('id'), payload.get('position'), payload.get('expectedOrder'))}
+            elif args[0] == 'account-add':
                 number = store.add(payload.get('email'))
                 login.reload_accounts()
                 result = {**snapshot(), 'addedId': number}

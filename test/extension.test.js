@@ -8,7 +8,7 @@ test('extension wires account tree, switch/reload choice, login task and quota r
   const initialAccounts = [1, 2, 3].map(n => ({
     id: String(n), email: `account${n}@example.invalid`, saved: true, selected: n === 3,
   }));
-  let accounts = initialAccounts;
+  let accounts = initialAccounts, nextId = 4, picker;
   const data = () => ({ selected: '3', accounts: accounts.map(a => ({ ...a })) });
   let selected = '3', bridgeCalls = [], task, taskExecution, thirdParty = false;
   class FakeClient {
@@ -23,15 +23,21 @@ test('extension wires account tree, switch/reload choice, login task and quota r
       });
       return snapshot;
     }
-    async loginTerminalOptions(number) {
-      return { shellPath: 'python3', shellArgs: ['bridge.py', 'login', number], env: { PYTHONIOENCODING: 'utf-8' } };
+    async loginTerminalOptions(number, position) {
+      return { name: `CX 授权 · 账号 ${position}`, shellPath: 'python3', shellArgs: ['bridge.py', 'login', number], env: { PYTHONIOENCODING: 'utf-8' } };
     }
     async accountRequest(operation, payload) {
       bridgeCalls.push(operation);
-      if (operation === 'add') accounts = [...accounts, { id: '4', email: payload.email, saved: false }];
+      if (operation === 'move') {
+        assert.deepEqual(payload.expectedOrder, accounts.map(a => a.id));
+        const [moved] = accounts.splice(accounts.findIndex(a => a.id === payload.id), 1);
+        accounts.splice(payload.position - 1, 0, moved);
+        return { order: accounts.map(a => a.id) };
+      }
+      if (operation === 'add') accounts = [...accounts, { id: String(nextId++), email: payload.email, saved: false }];
       else if (operation === 'delete') accounts = accounts.filter(a => a.id !== payload.id);
       const result = await this.request('snapshot');
-      return { ...result, addedId: operation === 'add' ? '4' : undefined, backupPath: '/fixture-backup' };
+      return { ...result, addedId: operation === 'add' ? accounts.at(-1).id : undefined, backupPath: '/fixture-backup' };
     }
   }
   class EventEmitter {
@@ -44,6 +50,7 @@ test('extension wires account tree, switch/reload choice, login task and quota r
   const vscode = {
     EventEmitter, StatusBarAlignment: { Right: 1 }, TreeItemCollapsibleState: { Expanded: 2 },
     TreeItem: class { constructor(label) { this.label = label; } },
+    DataTransferItem: class { constructor(value) { this.value = value; } },
     ThemeIcon: class {}, ThemeColor: class {}, RelativePattern: class {},
     Task: class { constructor(definition, scope, name, source, execution) { Object.assign(this, { definition, scope, name, source, execution }); } },
     ProcessExecution: class { constructor(process, args, options) { Object.assign(this, { process, args, options }); } },
@@ -66,11 +73,12 @@ test('extension wires account tree, switch/reload choice, login task and quota r
       createOutputChannel: () => ({ ...disposable(), appendLine() {} }),
       createStatusBarItem: () => { const bar = { ...disposable(), show() {} }; bars.push(bar); return bar; },
       createTreeView: (id, options) => {
-        if (id === 'cxAccounts.accounts') { tree.provider = options.treeDataProvider; return tree; }
+        if (id === 'cxAccounts.accounts') { tree.provider = options.treeDataProvider; tree.drag = options.dragAndDropController; return tree; }
         return { ...disposable(), visible: false, onDidChangeVisibility: () => disposable() };
       },
       async showWarningMessage() { return '只切换，稍后重载'; },
       async showInputBox() { return undefined; },
+      async showQuickPick(items) { picker = items; },
       async showInformationMessage() {}, async showErrorMessage(message) { throw new Error(message); },
     },
   };
@@ -115,13 +123,40 @@ test('extension wires account tree, switch/reload choice, login task and quota r
     await commands.get('cxAccounts.delete')({ account: api.getSnapshot().accounts[3] });
     assert.equal(api.getSnapshot().accounts.length, 3);
     await commands.get('cxAccounts.add')({ email: 'four@example.invalid' });
-    assert.deepEqual(task.execution.args, ['bridge.py', 'login', '4'], 'add opens authorization for a dynamic slot');
+    assert.deepEqual(task.execution.args, ['bridge.py', 'login', '5'], 'authorization uses stable credential id');
+    assert.equal(task.name, 'CX 授权 · 账号 4');
     assert.equal(api.getSnapshot().selected, '1');
     await commands.get('cxAccounts.delete')({ account: api.getSnapshot().accounts[1] });
     assert.equal(api.getSnapshot().accounts.length, 4, 'removal is blocked during authorization');
     events.taskEnd({ execution: taskExecution, exitCode: 1 });
     await new Promise(setImmediate);
-    await commands.get('cxAccounts.login')({ account: api.getSnapshot().accounts[1] });
+    const labels = () => tree.provider.getChildren().map(row => tree.provider.getTreeItem(row).label);
+    const ids = () => api.getSnapshot().accounts.map(a => a.id);
+    await commands.get('cxAccounts.delete')(tree.provider.getChildren()[2]);
+    assert.deepEqual(ids(), ['1', '2', '5']);
+    assert.deepEqual(labels(), ['账号 1 · 当前选择', '账号 2', '账号 3']);
+    await commands.get('cxAccounts.moveDown')(tree.provider.getChildren()[0]);
+    assert.deepEqual(ids(), ['2', '1', '5']);
+    assert.match(bars[0].text, /CX 2 · 5h 88%/);
+    await commands.get('cxAccounts.moveUp')(tree.provider.getChildren()[2]);
+    assert.deepEqual(ids(), ['2', '5', '1']);
+    await commands.get('cxAccounts.moveUp')(tree.provider.getChildren()[0]);
+    await commands.get('cxAccounts.moveDown')(tree.provider.getChildren()[2]);
+    assert.deepEqual(ids(), ['2', '5', '1']);
+    const transfer = new Map();
+    const nodes = tree.provider.getChildren();
+    tree.drag.handleDrag([nodes[2]], transfer);
+    await tree.drag.handleDrop(tree.provider.getChildren(nodes[0])[0], transfer);
+    assert.deepEqual(ids(), ['1', '2', '5']);
+    tree.drag.handleDrag([tree.provider.getChildren()[0]], transfer);
+    await tree.drag.handleDrop(undefined, transfer);
+    await api.refresh(false);
+    assert.deepEqual(ids(), ['2', '5', '1']);
+    assert.deepEqual(labels(), ['账号 1', '账号 2', '账号 3 · 当前选择']);
+    await commands.get('cxAccounts.switch')();
+    assert.deepEqual(picker.map(item => item.label), ['账号 1', '账号 2', '$(check) 账号 3']);
+    await commands.get('cxAccounts.login')(tree.provider.getChildren()[0]);
+    assert.equal(task.name, 'CX 授权 · 账号 1');
     assert.deepEqual(task.execution.args, ['bridge.py', 'login', '2']);
     assert.equal(api.getSnapshot().selected, '1', 'starting login does not select its account');
     assert.ok(bridgeCalls.includes('select'));

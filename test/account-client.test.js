@@ -26,7 +26,12 @@ test('real client adds slot 4, switches it and archives removal without exportin
     authorizeFixture('4', 'four@example.invalid');
     authorizeFixture('1', emails['1']);
     assert.equal((await client.request('select', '4')).selected, '4');
-    const terminal = await client.loginTerminalOptions('4');
+    const moved = await client.accountRequest('move', { id: '4', position: 1, expectedOrder: ['1', '2', '3', '4'] });
+    assert.deepEqual(moved.order, ['4', '1', '2', '3']);
+    assert.deepEqual((await client.request('snapshot')).accounts.map(a => a.id), moved.order);
+    await assert.rejects(client.accountRequest('move', { id: '2', position: 1, expectedOrder: ['1', '2', '3', '4'] }), /顺序/);
+    const terminal = await client.loginTerminalOptions('4', 1);
+    assert.equal(terminal.name, 'CX 授权 · 账号 1');
     assert.equal(terminal.shellArgs.at(-1), '4');
     await assert.rejects(client.accountRequest('delete', { id: '4' }), /切换/);
     await client.request('select', '1');

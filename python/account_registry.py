@@ -41,7 +41,12 @@ class AccountRegistry:
             next_id = doc.get('nextId', minimum)
             if type(next_id) is not int or next_id < minimum or next_id > 1000000:
                 raise ValueError()
-            return raw, {'version': 1, 'emails': dict(sorted(emails.items(), key=lambda item: int(item[0]))), 'nextId': next_id}
+            # Older registries have no display order. Never renumber credential directories.
+            order = doc.get('order', sorted(emails, key=int))
+            if (not isinstance(order, list) or len(order) != len(emails)
+                    or any(not account_id(n) for n in order) or set(order) != set(emails)):
+                raise ValueError()
+            return raw, {'version': 1, 'emails': {n: emails[n] for n in order}, 'nextId': next_id}
         except (ValueError, KeyError, TypeError, UnicodeError):
             raise ValueError('账号列表格式无效；未修改账号或凭据，请检查 accounts.json 与初始邮箱设置。')
 
@@ -50,7 +55,25 @@ class AccountRegistry:
 
     @staticmethod
     def encode(value):
+        # JSON consumers can enumerate numeric object keys in numeric order.
+        value = {**value, 'order': list(value['emails'])}
         return json.dumps(value, ensure_ascii=False, indent=2).encode('utf-8')
+
+    def move(self, number, position, expected_order):
+        raw, doc = self.document()
+        emails = doc['emails']
+        order = list(emails)
+        if expected_order != order:
+            raise ValueError('账号顺序已变化，请刷新后重试。')
+        if (not account_id(number) or number not in emails or type(position) is not int
+                or not 1 <= position <= len(order)):
+            raise ValueError('请选择有效的账号和目标位置。')
+        order.remove(number)
+        order.insert(position - 1, number)
+        if order != expected_order:
+            doc['emails'] = {n: emails[n] for n in order}
+            commit({self.path: self.encode(doc)}, {self.path: raw})
+        return order
 
     def add(self, email):
         email = email.strip() if isinstance(email, str) else email
